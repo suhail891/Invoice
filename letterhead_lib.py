@@ -62,6 +62,23 @@ def _detect_border_style(ws, min_col, max_col):
     return left_style or right_style or top_style
 
 
+def prepare_image(src: str, dst: str, max_px: int = 1600) -> str:
+    """Shrink + convert to RGB PNG so huge/CMYK/alpha images can't crash LibreOffice."""
+    im = PILImage.open(src)
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = PILImage.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    else:
+        im = im.convert("RGB")
+    if im.width > max_px:
+        ratio = max_px / im.width
+        im = im.resize((max_px, max(1, int(im.height * ratio))), PILImage.LANCZOS)
+    im.save(dst, "PNG", optimize=True)
+    return dst
+
+
 def add_letterhead(
     input_xlsx: str,
     letterhead_image: str,
@@ -69,6 +86,7 @@ def add_letterhead(
     sheet_name: str | None = None,
     options: LetterheadOptions = LetterheadOptions(),
 ) -> str:
+    letterhead_image = prepare_image(letterhead_image, output_xlsx + ".lh.png")
     wb = load_workbook(input_xlsx)
     ws = wb[sheet_name] if sheet_name else wb.active
 
@@ -160,23 +178,29 @@ def convert_to_pdf(xlsx_path: str, outdir: str) -> str:
     if not soffice:
         raise RuntimeError("LibreOffice not found on this server (needed to export PDF).")
 
-    profile_dir = os.path.join(outdir, "lo_profile")
-    result = subprocess.run(
-        [
-            soffice, "--headless", "--norestore", "--nolockcheck",
-            f"-env:UserInstallation=file://{profile_dir}",
-            "--convert-to", "pdf",
-            "--outdir", outdir,
-            xlsx_path,
-        ],
-        capture_output=True, text=True, timeout=120,
-        env={**os.environ, "HOME": outdir},
-    )
-
     base = os.path.splitext(os.path.basename(xlsx_path))[0]
     pdf_path = os.path.join(outdir, f"{base}.pdf")
-    if result.returncode != 0 or not os.path.exists(pdf_path):
-        raise RuntimeError(
-            f"PDF conversion failed.\nstdout: {result.stdout}\nstderr: {result.stderr}"
-        )
-    return pdf_path
+    last = None
+    for attempt in (1, 2):
+        profile_dir = os.path.join(outdir, f"lo_profile_{attempt}")
+        try:
+            result = subprocess.run(
+                [
+                    soffice, "--headless", "--invisible", "--norestore", "--nolockcheck",
+                    "--nodefault", "--nofirststartwizard",
+                    f"-env:UserInstallation=file://{profile_dir}",
+                    "--convert-to", "pdf:calc_pdf_Export",
+                    "--outdir", outdir,
+                    xlsx_path,
+                ],
+                capture_output=True, text=True, timeout=180,
+                env={**os.environ, "HOME": outdir, "SAL_USE_VCLPLUGIN": "svp"},
+            )
+        except subprocess.TimeoutExpired:
+            last = f"attempt {attempt}: LibreOffice timed out (180s)"
+            continue
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            return pdf_path
+        last = (f"attempt {attempt}: returncode={result.returncode}\n"
+                f"stdout: {result.stdout}\nstderr: {result.stderr}")
+    raise RuntimeError("PDF conversion failed.\n" + str(last))
