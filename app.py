@@ -1,5 +1,6 @@
 import os
 import tempfile
+import traceback
 import streamlit as st
 
 from letterhead_lib import add_letterhead, convert_to_pdf, LetterheadOptions
@@ -25,10 +26,11 @@ with st.expander("Advanced settings"):
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
 if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_file)):
-    st.session_state.pop("pdf_bytes", None)
-    with st.spinner("Processing..."):
+    for k in ("pdf_bytes", "xlsx_bytes"):
+        st.session_state.pop(k, None)
+
+    with st.spinner("Processing... (30-60 sec lag sakte hain)"):
         with tempfile.TemporaryDirectory() as tmp:
-            # Safe internal names (original names may contain spaces or '%')
             img_ext = os.path.splitext(image_file.name)[1].lower() or ".png"
             xlsx_in = os.path.join(tmp, "input.xlsx")
             img_in = os.path.join(tmp, "letterhead" + img_ext)
@@ -40,7 +42,11 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                 f.write(image_file.getbuffer())
 
             nice_base = os.path.splitext(excel_file.name)[0] + "_with_letterhead"
+            st.session_state["pdf_name"] = nice_base + ".pdf"
+            st.session_state["xlsx_name"] = nice_base + ".xlsx"
 
+            # Step 1: Excel with letterhead
+            excel_ok = False
             try:
                 add_letterhead(
                     xlsx_in, img_in, xlsx_out,
@@ -50,23 +56,30 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                         paper_size=paper,
                     ),
                 )
-                pdf_out = convert_to_pdf(xlsx_out, tmp)
-
-                with open(pdf_out, "rb") as f:
-                    st.session_state["pdf_bytes"] = f.read()
                 with open(xlsx_out, "rb") as f:
                     st.session_state["xlsx_bytes"] = f.read()
-                st.session_state["pdf_name"] = nice_base + ".pdf"
-                st.session_state["xlsx_name"] = nice_base + ".xlsx"
-            except Exception as e:
-                st.error(f"Kuch gadbad ho gayi: {e}")
+                excel_ok = True
+            except Exception:
+                st.error("Step 1 (Excel mein letterhead lagana) fail hua:")
+                st.code(traceback.format_exc())
 
-if "pdf_bytes" in st.session_state:
-    st.success("Done!")
-    st.download_button(
-        "⬇️ Download PDF", st.session_state["pdf_bytes"],
-        file_name=st.session_state["pdf_name"], mime="application/pdf",
-    )
+            # Step 2: PDF
+            if excel_ok:
+                try:
+                    pdf_out = convert_to_pdf(xlsx_out, tmp)
+                    with open(pdf_out, "rb") as f:
+                        st.session_state["pdf_bytes"] = f.read()
+                except Exception:
+                    st.error("Step 2 (PDF conversion) fail hua. Excel download niche mil jayegi:")
+                    st.code(traceback.format_exc())
+
+if "xlsx_bytes" in st.session_state:
+    if "pdf_bytes" in st.session_state:
+        st.success("Done!")
+        st.download_button(
+            "⬇️ Download PDF", st.session_state["pdf_bytes"],
+            file_name=st.session_state["pdf_name"], mime="application/pdf",
+        )
     st.download_button(
         "⬇️ Download Excel", st.session_state["xlsx_bytes"],
         file_name=st.session_state["xlsx_name"],
