@@ -25,17 +25,21 @@ with st.expander("Advanced settings"):
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
 if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_file)):
+    st.session_state.pop("pdf_bytes", None)
     with st.spinner("Processing..."):
         with tempfile.TemporaryDirectory() as tmp:
-            xlsx_in = os.path.join(tmp, excel_file.name)
-            img_in = os.path.join(tmp, image_file.name)
+            # Safe internal names (original names may contain spaces or '%')
+            img_ext = os.path.splitext(image_file.name)[1].lower() or ".png"
+            xlsx_in = os.path.join(tmp, "input.xlsx")
+            img_in = os.path.join(tmp, "letterhead" + img_ext)
+            xlsx_out = os.path.join(tmp, "output.xlsx")
+
             with open(xlsx_in, "wb") as f:
                 f.write(excel_file.getbuffer())
             with open(img_in, "wb") as f:
                 f.write(image_file.getbuffer())
 
-            out_name = os.path.splitext(excel_file.name)[0] + "_with_letterhead.xlsx"
-            xlsx_out = os.path.join(tmp, out_name)
+            nice_base = os.path.splitext(excel_file.name)[0] + "_with_letterhead"
 
             try:
                 add_letterhead(
@@ -48,12 +52,24 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                 )
                 pdf_out = convert_to_pdf(xlsx_out, tmp)
 
-                st.success("Done!")
                 with open(pdf_out, "rb") as f:
-                    st.download_button("⬇️ Download PDF", f, file_name=os.path.basename(pdf_out), mime="application/pdf")
+                    st.session_state["pdf_bytes"] = f.read()
                 with open(xlsx_out, "rb") as f:
-                    st.download_button("⬇️ Download Excel", f, file_name=out_name)
+                    st.session_state["xlsx_bytes"] = f.read()
+                st.session_state["pdf_name"] = nice_base + ".pdf"
+                st.session_state["xlsx_name"] = nice_base + ".xlsx"
             except Exception as e:
                 st.error(f"Kuch gadbad ho gayi: {e}")
+
+if "pdf_bytes" in st.session_state:
+    st.success("Done!")
+    st.download_button(
+        "⬇️ Download PDF", st.session_state["pdf_bytes"],
+        file_name=st.session_state["pdf_name"], mime="application/pdf",
+    )
+    st.download_button(
+        "⬇️ Download Excel", st.session_state["xlsx_bytes"],
+        file_name=st.session_state["xlsx_name"],
+    )
 
 st.caption("Note: PDF export ke liye server par LibreOffice installed hona chahiye.")
