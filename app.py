@@ -22,6 +22,7 @@ with col2:
 
 with st.expander("Advanced settings"):
     width_fraction = st.slider("Letterhead width (% of table width)", 40, 100, 100) / 100
+    height_mult = st.slider("Letterhead height (x)  — 1x = original proportion", 1.0, 6.0, 4.0, 0.5)
     extend_border = st.checkbox("Extend existing outer border around letterhead", value=True)
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
@@ -52,6 +53,7 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                     xlsx_in, img_in, xlsx_out,
                     options=LetterheadOptions(
                         image_width_fraction=width_fraction,
+                        height_multiplier=height_mult,
                         extend_border=extend_border,
                         paper_size=paper,
                     ),
