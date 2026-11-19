@@ -5,6 +5,7 @@ Insert a letterhead image at the top of any Excel worksheet, preserving
 formulas, merged cells and row heights, then export a PDF via LibreOffice.
 """
 
+import math
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ from openpyxl.utils import get_column_letter, column_index_from_string
 from openpyxl.styles import Border, Side
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.drawing.image import Image as XLImage
-from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor, AnchorMarker
+from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor, TwoCellAnchor, AnchorMarker
 from openpyxl.drawing.xdr import XDRPositiveSize2D
 from PIL import Image as PILImage
 
@@ -27,7 +28,7 @@ COORD_RE = re.compile(r'^([A-Z]+)(\d+)$')
 
 @dataclass
 class LetterheadOptions:
-    image_width_fraction: float = 0.78
+    image_width_fraction: float = 1.0
     extend_border: bool = True
     fit_to_one_page: bool = True
     paper_size: str = "A4"  # "A4" or "Letter"
@@ -158,7 +159,11 @@ def add_letterhead(
 
     heights = [d.height for d in ws.row_dimensions.values() if d.height]
     avg_row_height = (sum(heights) / len(heights)) if heights else 15.0
-    n_rows = min(60, max(1, int(img_height_pt / avg_row_height) + 1))
+    full_width = options.image_width_fraction >= 0.99
+    if full_width:
+        n_rows = min(120, max(1, math.ceil(img_height_pt / avg_row_height)))
+    else:
+        n_rows = min(120, max(1, int(img_height_pt / avg_row_height) + 1))
 
     formulas = {}
     for row in ws.iter_rows():
@@ -190,6 +195,10 @@ def add_letterhead(
 
     for r in range(1, n_rows + 1):
         ws.row_dimensions[r].height = avg_row_height
+    if full_width:
+        # make the reserved rows add up to exactly the image height (no gap, no stretch)
+        last_h = img_height_pt - (n_rows - 1) * avg_row_height
+        ws.row_dimensions[n_rows].height = max(last_h, 1.0)
 
     if border_style:
         side = Side(style=border_style)
@@ -217,8 +226,16 @@ def add_letterhead(
     img = XLImage(letterhead_image)
     img.width = img_width_pt * (96 / 72)
     img.height = img_height_pt * (96 / 72)
-    marker = AnchorMarker(col=min_col - 1, colOff=offset_emu, row=0, rowOff=0)
-    img.anchor = OneCellAnchor(_from=marker, ext=XDRPositiveSize2D(cx=width_emu, cy=height_emu))
+    if full_width:
+        # span the whole table width exactly, from the top of row 1 to the bottom of the reserved rows
+        img.anchor = TwoCellAnchor(
+            editAs="oneCell",
+            _from=AnchorMarker(col=min_col - 1, colOff=0, row=0, rowOff=0),
+            to=AnchorMarker(col=max_col, colOff=0, row=n_rows, rowOff=0),
+        )
+    else:
+        marker = AnchorMarker(col=min_col - 1, colOff=offset_emu, row=0, rowOff=0)
+        img.anchor = OneCellAnchor(_from=marker, ext=XDRPositiveSize2D(cx=width_emu, cy=height_emu))
     ws.add_image(img)
 
     wb.save(output_xlsx)
