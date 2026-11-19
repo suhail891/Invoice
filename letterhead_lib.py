@@ -29,7 +29,7 @@ COORD_RE = re.compile(r'^([A-Z]+)(\d+)$')
 @dataclass
 class LetterheadOptions:
     image_width_fraction: float = 1.0
-    height_multiplier: float = 4.0       # letterhead height vs. its natural aspect ratio (1.0 = no stretch)
+    height_multiplier: float = 1.0       # letterhead height vs. its natural aspect ratio (1.0 = no stretch)
     extend_border: bool = True
     fit_to_one_page: bool = True
     paper_size: str = "A4"  # "A4" or "Letter"
