@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from openpyxl import load_workbook
 from openpyxl.formula.translate import Translator
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, column_index_from_string
 from openpyxl.styles import Border, Side
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.drawing.image import Image as XLImage
@@ -79,6 +79,56 @@ def prepare_image(src: str, dst: str, max_px: int = 1600) -> str:
     return dst
 
 
+def _has_border(cell) -> bool:
+    b = cell.border
+    return bool(b and any(getattr(b, side) is not None and getattr(b, side).style
+                          for side in ("left", "right", "top", "bottom")))
+
+
+def _contiguous_extent(used: set, max_gap: int) -> int:
+    """Last index of the main block: stop when the gap to the next used index exceeds max_gap."""
+    last = None
+    for v in sorted(used):
+        if last is None or v - last <= max_gap:
+            last = v
+        else:
+            break
+    return last or 1
+
+
+def _trim_empty_extent(ws, row_gap: int = 40, col_gap: int = 4):
+    """
+    Real-world invoices often have a stray value/format far away (e.g. a date in
+    column XFD, or styling down to row 1,000,000). That made the table look
+    16,384 columns wide and the letterhead gigantic, which crashed the server.
+    Keep only the main contiguous block of content (value, border or merge) and
+    drop stray cells far outside it.
+    Returns (last_row, last_col) of the real content.
+    """
+    rows, cols = set(), set()
+    for (r, c), cell in ws._cells.items():
+        if cell.value is not None or _has_border(cell):
+            rows.add(r)
+            cols.add(c)
+    for mc in ws.merged_cells.ranges:
+        rows.update((mc.min_row, mc.max_row))
+        cols.update((mc.min_col, mc.max_col))
+    if not rows:
+        return 1, 1
+
+    last_row = _contiguous_extent(rows, row_gap)
+    last_col = _contiguous_extent(cols, col_gap)
+
+    for key in [k for k in ws._cells if k[0] > last_row or k[1] > last_col]:
+        del ws._cells[key]
+    for r in [r for r in ws.row_dimensions if r > last_row]:
+        del ws.row_dimensions[r]
+    for letter in [l for l in ws.column_dimensions
+                   if column_index_from_string(l) > last_col]:
+        del ws.column_dimensions[letter]
+    return last_row, last_col
+
+
 def add_letterhead(
     input_xlsx: str,
     letterhead_image: str,
@@ -94,6 +144,8 @@ def add_letterhead(
         wb.save(output_xlsx)
         return output_xlsx
 
+    last_row, last_col = _trim_empty_extent(ws)
+
     table_width_pt, min_col, max_col = _table_width_pt(ws)
     border_style = _detect_border_style(ws, min_col, max_col) if options.extend_border else None
 
@@ -106,7 +158,7 @@ def add_letterhead(
 
     heights = [d.height for d in ws.row_dimensions.values() if d.height]
     avg_row_height = (sum(heights) / len(heights)) if heights else 15.0
-    n_rows = max(1, int(img_height_pt / avg_row_height) + 1)
+    n_rows = min(60, max(1, int(img_height_pt / avg_row_height) + 1))
 
     formulas = {}
     for row in ws.iter_rows():
