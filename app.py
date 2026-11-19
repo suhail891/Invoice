@@ -21,7 +21,7 @@ with col2:
     image_file = st.file_uploader("Letterhead image (.jpg/.png)", type=["jpg", "jpeg", "png"])
 
 with st.expander("Advanced settings"):
-    width_fraction = st.slider("Letterhead width (% of table width)", 40, 100, 78) / 100
+    width_fraction = st.slider("Letterhead width (% of table width)", 40, 100, 100) / 100
     extend_border = st.checkbox("Extend existing outer border around letterhead", value=True)
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
