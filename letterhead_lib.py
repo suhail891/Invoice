@@ -29,6 +29,7 @@ COORD_RE = re.compile(r'^([A-Z]+)(\d+)$')
 @dataclass
 class LetterheadOptions:
     image_width_fraction: float = 1.0
+    height_multiplier: float = 4.0       # letterhead height vs. its natural aspect ratio (1.0 = no stretch)
     extend_border: bool = True
     fit_to_one_page: bool = True
     paper_size: str = "A4"  # "A4" or "Letter"
@@ -155,7 +156,7 @@ def add_letterhead(
     aspect = src_h / src_w
 
     img_width_pt = table_width_pt * options.image_width_fraction
-    img_height_pt = img_width_pt * aspect
+    img_height_pt = img_width_pt * aspect * options.height_multiplier
 
     heights = [d.height for d in ws.row_dimensions.values() if d.height]
     avg_row_height = (sum(heights) / len(heights)) if heights else 15.0
@@ -214,7 +215,7 @@ def add_letterhead(
     if options.fit_to_one_page:
         ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
         ws.page_setup.fitToWidth = 1
-        ws.page_setup.fitToHeight = 0
+        ws.page_setup.fitToHeight = 1   # keep the whole invoice (incl. taller letterhead) on one page
         ws.page_setup.paperSize = ws.PAPERSIZE_A4 if options.paper_size == "A4" else ws.PAPERSIZE_LETTER
         ws.page_setup.orientation = 'portrait'
 
