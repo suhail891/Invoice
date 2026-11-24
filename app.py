@@ -20,9 +20,19 @@ with col1:
 with col2:
     image_file = st.file_uploader("Letterhead image (.jpg/.png)", type=["jpg", "jpeg", "png"])
 
-with st.expander("Advanced settings"):
+if image_file:
+    try:
+        from PIL import Image as _PIL
+        _im = _PIL.open(image_file)
+        st.image(image_file, caption=f"Letterhead preview ({_im.width} x {_im.height} px)", width=320)
+        image_file.seek(0)
+    except Exception:
+        pass
+
+with st.expander("Advanced settings", expanded=True):
     width_fraction = st.slider("Letterhead width (% of table width)", 40, 100, 100) / 100
-    height_mult = st.slider("Letterhead height (x)  — 1x = original proportion", 1.0, 6.0, 1.0, 0.5)
+    keep_prop = st.checkbox("Image ki apni proportion rakho (height auto)", value=False)
+    height_mm = st.slider("Letterhead height (mm)", 10, 150, 45, 1, disabled=keep_prop)
     extend_border = st.checkbox("Extend existing outer border around letterhead", value=True)
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
@@ -53,7 +63,7 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                     xlsx_in, img_in, xlsx_out,
                     options=LetterheadOptions(
                         image_width_fraction=width_fraction,
-                        height_multiplier=height_mult,
+                        height_mm=None if keep_prop else float(height_mm),
                         extend_border=extend_border,
                         paper_size=paper,
                     ),
