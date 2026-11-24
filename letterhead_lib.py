@@ -29,7 +29,8 @@ COORD_RE = re.compile(r'^([A-Z]+)(\d+)$')
 @dataclass
 class LetterheadOptions:
     image_width_fraction: float = 1.0
-    height_multiplier: float = 1.0       # letterhead height vs. its natural aspect ratio (1.0 = no stretch)
+    height_mm: float | None = 45.0       # exact letterhead height in mm (None = derive from image proportion)
+    height_multiplier: float = 1.0       # only used when height_mm is None (1.0 = keep image proportion)
     extend_border: bool = True
     fit_to_one_page: bool = True
     paper_size: str = "A4"  # "A4" or "Letter"
@@ -41,16 +42,20 @@ def _col_width_to_pt(width_chars: float) -> float:
     return px * 0.75
 
 
+def _col_width(ws, c: int) -> float:
+    default_w = ws.sheet_format.defaultColWidth or 8.43
+    for d in ws.column_dimensions.values():
+        if d.min and d.max and d.min <= c <= d.max and d.width:
+            return d.width
+    return default_w
+
+
 def _table_width_pt(ws):
     min_col = ws.min_column or 1
     max_col = ws.max_column or 1
-    default_w = ws.sheet_format.defaultColWidth or 8.43
     total = 0.0
     for c in range(min_col, max_col + 1):
-        letter = get_column_letter(c)
-        dim = ws.column_dimensions.get(letter)
-        w = dim.width if dim and dim.width else default_w
-        total += _col_width_to_pt(w)
+        total += _col_width_to_pt(_col_width(ws, c))
     return total, min_col, max_col
 
 
@@ -156,7 +161,10 @@ def add_letterhead(
     aspect = src_h / src_w
 
     img_width_pt = table_width_pt * options.image_width_fraction
-    img_height_pt = img_width_pt * aspect * options.height_multiplier
+    if options.height_mm:
+        img_height_pt = options.height_mm * 72 / 25.4
+    else:
+        img_height_pt = img_width_pt * aspect * options.height_multiplier
 
     heights = [d.height for d in ws.row_dimensions.values() if d.height]
     avg_row_height = (sum(heights) / len(heights)) if heights else 15.0
@@ -228,11 +236,15 @@ def add_letterhead(
     img.width = img_width_pt * (96 / 72)
     img.height = img_height_pt * (96 / 72)
     if full_width:
-        # span the whole table width exactly, from the top of row 1 to the bottom of the reserved rows
+        # span the table width; keep a 1.5pt inset so the outer box border stays visible
+        inset = int(1.5 * EMU_PER_PT)
+        last_col_emu = int(_col_width_to_pt(_col_width(ws, max_col)) * EMU_PER_PT)
+        last_row_emu = int(max(ws.row_dimensions[n_rows].height or avg_row_height, 1.0) * EMU_PER_PT)
         img.anchor = TwoCellAnchor(
             editAs="oneCell",
-            _from=AnchorMarker(col=min_col - 1, colOff=0, row=0, rowOff=0),
-            to=AnchorMarker(col=max_col, colOff=0, row=n_rows, rowOff=0),
+            _from=AnchorMarker(col=min_col - 1, colOff=inset, row=0, rowOff=inset),
+            to=AnchorMarker(col=max_col - 1, colOff=max(last_col_emu - inset, 0),
+                            row=n_rows - 1, rowOff=max(last_row_emu - inset, 0)),
         )
     else:
         marker = AnchorMarker(col=min_col - 1, colOff=offset_emu, row=0, rowOff=0)
