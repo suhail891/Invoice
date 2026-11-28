@@ -199,8 +199,10 @@ def add_letterhead(
         c1, r1, c2, r2 = mc.bounds
         ws.merge_cells(f'{get_column_letter(c1)}{r1+n_rows}:{get_column_letter(c2)}{r2+n_rows}')
 
-    for r in sorted(old_row_heights.keys(), reverse=True):
-        ws.row_dimensions[r + n_rows].height = old_row_heights[r]
+    for r in list(ws.row_dimensions.keys()):
+        ws.row_dimensions[r].height = None
+    for r, h in old_row_heights.items():
+        ws.row_dimensions[r + n_rows].height = h
 
     for r in range(1, n_rows + 1):
         ws.row_dimensions[r].height = avg_row_height
@@ -236,15 +238,12 @@ def add_letterhead(
     img.width = img_width_pt * (96 / 72)
     img.height = img_height_pt * (96 / 72)
     if full_width:
-        # span the table width; keep a 1.5pt inset so the outer box border stays visible
-        inset = int(1.5 * EMU_PER_PT)
-        last_col_emu = int(_col_width_to_pt(_col_width(ws, max_col)) * EMU_PER_PT)
-        last_row_emu = int(max(ws.row_dimensions[n_rows].height or avg_row_height, 1.0) * EMU_PER_PT)
+        # cover exactly: from the left edge of the first column / top of row 1
+        # to the right edge of the last column / bottom of the last reserved row
         img.anchor = TwoCellAnchor(
             editAs="oneCell",
-            _from=AnchorMarker(col=min_col - 1, colOff=inset, row=0, rowOff=inset),
-            to=AnchorMarker(col=max_col - 1, colOff=max(last_col_emu - inset, 0),
-                            row=n_rows - 1, rowOff=max(last_row_emu - inset, 0)),
+            _from=AnchorMarker(col=min_col - 1, colOff=0, row=0, rowOff=0),
+            to=AnchorMarker(col=max_col, colOff=0, row=n_rows, rowOff=0),
         )
     else:
         marker = AnchorMarker(col=min_col - 1, colOff=offset_emu, row=0, rowOff=0)
