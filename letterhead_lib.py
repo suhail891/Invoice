@@ -136,6 +136,42 @@ def _trim_empty_extent(ws, row_gap: int = 40, col_gap: int = 4):
     return last_row, last_col
 
 
+def _is_white(color) -> bool:
+    if color is None:
+        return False
+    try:
+        if color.type == "rgb":
+            return str(color.rgb).upper() in ("FFFFFFFF", "00FFFFFF", "FFFFFF")
+        if color.type == "theme":
+            return color.theme == 0 and not color.tint
+    except Exception:
+        pass
+    return False
+
+
+def _leading_blank_rows(ws, max_rows: int = 3):
+    """
+    Many templates start with a thin 'helper' row that looks empty (no values, or
+    only white-font helper text). Left alone, that row shows up as an unwanted gap
+    between the letterhead and the invoice. Returns (count, total_height_pt) of
+    those leading rows so the letterhead can cover them.
+    """
+    count, total = 0, 0.0
+    start = ws.min_row or 1
+    for r in range(start, start + max_rows):
+        visible = False
+        for (rr, c), cell in ws._cells.items():
+            if rr == r and cell.value is not None and not _is_white(cell.font.color if cell.font else None):
+                visible = True
+                break
+        if visible:
+            break
+        h = ws.row_dimensions[r].height if r in ws.row_dimensions else None
+        total += h if h else 15.0
+        count += 1
+    return count, total
+
+
 def add_letterhead(
     input_xlsx: str,
     letterhead_image: str,
@@ -169,8 +205,11 @@ def add_letterhead(
     heights = [d.height for d in ws.row_dimensions.values() if d.height]
     avg_row_height = (sum(heights) / len(heights)) if heights else 15.0
     full_width = options.image_width_fraction >= 0.99
+    lead_rows, lead_pt = _leading_blank_rows(ws) if full_width else (0, 0.0)
     if full_width:
-        n_rows = min(120, max(1, math.ceil(img_height_pt / avg_row_height)))
+        # the letterhead also covers the template's empty first row(s), so reserve less
+        reserved_pt = max(img_height_pt - lead_pt, 1.0)
+        n_rows = min(120, max(1, math.ceil(reserved_pt / avg_row_height)))
     else:
         n_rows = min(120, max(1, int(img_height_pt / avg_row_height) + 1))
 
@@ -208,7 +247,7 @@ def add_letterhead(
         ws.row_dimensions[r].height = avg_row_height
     if full_width:
         # make the reserved rows add up to exactly the image height (no gap, no stretch)
-        last_h = img_height_pt - (n_rows - 1) * avg_row_height
+        last_h = reserved_pt - (n_rows - 1) * avg_row_height
         ws.row_dimensions[n_rows].height = max(last_h, 1.0)
 
     if border_style:
@@ -243,7 +282,7 @@ def add_letterhead(
         img.anchor = TwoCellAnchor(
             editAs="oneCell",
             _from=AnchorMarker(col=min_col - 1, colOff=0, row=0, rowOff=0),
-            to=AnchorMarker(col=max_col, colOff=0, row=n_rows, rowOff=0),
+            to=AnchorMarker(col=max_col, colOff=0, row=n_rows + lead_rows, rowOff=0),
         )
     else:
         marker = AnchorMarker(col=min_col - 1, colOff=offset_emu, row=0, rowOff=0)
