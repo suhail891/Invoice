@@ -31,8 +31,6 @@ if image_file:
 
 with st.expander("Advanced settings", expanded=True):
     width_fraction = st.slider("Letterhead width (% of table width)", 40, 100, 100) / 100
-    keep_prop = st.checkbox("Image ki apni proportion rakho (height auto)", value=False)
-    height_mm = st.slider("Letterhead height (mm)", 10, 150, 45, 1, disabled=keep_prop)
     extend_border = st.checkbox("Extend existing outer border around letterhead", value=True)
     paper = st.selectbox("Paper size", ["A4", "Letter"])
 
@@ -63,7 +61,7 @@ if st.button("Generate PDF", type="primary", disabled=not (excel_file and image_
                     xlsx_in, img_in, xlsx_out,
                     options=LetterheadOptions(
                         image_width_fraction=width_fraction,
-                        height_mm=None if keep_prop else float(height_mm),
+                        height_mm=None,
                         extend_border=extend_border,
                         paper_size=paper,
                     ),
